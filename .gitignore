@@ -1,0 +1,11 @@
+.venv/
+__pycache__/
+.pytest_cache/
+.test-runs/
+.test-*.log
+artifacts/
+deps/
+build-aseprite/
+build-aseprite*.log
+ui/node_modules/
+*.local.json

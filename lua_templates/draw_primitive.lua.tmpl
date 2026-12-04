@@ -1,0 +1,53 @@
+run_safely(function()
+  local sprite = open_sprite(PARAMS.file_path)
+  local frame_num = PARAMS.frame_number or 1
+  local layer = ensure_layer(sprite, PARAMS.layer_name)
+  local cel = ensure_canvas_cel(sprite, layer, frame_num)
+  local frame = sprite.frames[frame_num]
+
+  app.activeSprite = sprite
+  app.activeLayer = layer
+  app.activeFrame = frame
+
+  local tool_name
+  if PARAMS.shape == "line" then
+    tool_name = "line"
+  elseif PARAMS.shape == "rect" then
+    tool_name = PARAMS.fill and "filled_rectangle" or "rectangle"
+  elseif PARAMS.shape == "circle" then
+    tool_name = PARAMS.fill and "filled_ellipse" or "ellipse"
+  else
+    fail_with("Unsupported shape: " .. tostring(PARAMS.shape))
+  end
+
+  local color = hex_to_color(PARAMS.hex_color)
+  local c = PARAMS.coords
+
+  app.transaction("Draw Primitive", function()
+    app.useTool {
+      tool = tool_name,
+      color = color,
+      brush = Brush(1),
+      layer = layer,
+      frame = frame,
+      cel = cel,
+      points = { Point(c.x1, c.y1), Point(c.x2, c.y2) }
+    }
+  end)
+
+  sprite:saveAs(PARAMS.file_path)
+
+  local result = {
+    ok = true,
+    file_path = PARAMS.file_path,
+    layer_name = layer.name,
+    frame_number = frame_num,
+    shape = PARAMS.shape,
+    tool_used = tool_name,
+    fill = PARAMS.fill,
+    coords = { x1 = c.x1, y1 = c.y1, x2 = c.x2, y2 = c.y2 },
+    hex_color = PARAMS.hex_color
+  }
+  sprite:close()
+  write_result(result)
+end)

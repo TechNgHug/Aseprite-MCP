@@ -1,0 +1,117 @@
+run_safely(function()
+  local sprite = open_sprite(PARAMS.file_path)
+  local total_frames = #sprite.frames
+
+  local layer = find_layer_by_name(sprite.layers, PARAMS.layer_name)
+  if not layer then
+    fail_with("Layer not found: " .. tostring(PARAMS.layer_name))
+  end
+  if layer.isGroup then
+    fail_with("Layer '" .. tostring(PARAMS.layer_name) .. "' is a group layer.")
+  end
+
+  local target_frames = {}
+  if PARAMS.frame_number ~= nil then
+    if PARAMS.frame_number < 1 or PARAMS.frame_number > total_frames then
+      fail_with("frame_number (" .. tostring(PARAMS.frame_number) .. ") out of bounds (1.." .. tostring(total_frames) .. ").")
+    end
+    table.insert(target_frames, PARAMS.frame_number)
+  else
+    for f = 1, total_frames do
+      table.insert(target_frames, f)
+    end
+  end
+
+  local outline_color = hex_to_color(PARAMS.hex_color)
+  local offsets
+  if PARAMS.connectivity == "8-way" then
+    offsets = { {-1, 0}, {1, 0}, {0, -1}, {0, 1}, {-1, -1}, {1, -1}, {-1, 1}, {1, 1} }
+  else
+    offsets = { {-1, 0}, {1, 0}, {0, -1}, {0, 1} }
+  end
+
+  local w = sprite.width
+  local h = sprite.height
+  local is_inner = PARAMS.inner == true
+  local pixels_outlined = 0
+  local frames_processed = {}
+
+  app.transaction("Apply Outline", function()
+    for _, f in ipairs(target_frames) do
+      local cel = layer:cel(f)
+      if cel then
+        local src = Image(sprite.spec)
+        src:drawImage(cel.image, cel.position)
+
+        local opaque = {}
+        for y = 0, h - 1 do
+          local row = {}
+          for x = 0, w - 1 do
+            local _, _, _, a = pixel_to_rgba(sprite, src, src:getPixel(x, y))
+            row[x] = (a > 0)
+          end
+          opaque[y] = row
+        end
+
+        local dst = src:clone()
+        for y = 0, h - 1 do
+          for x = 0, w - 1 do
+            local is_opaque = opaque[y][x]
+            if is_inner then
+              if is_opaque then
+                local on_edge = false
+                for _, d in ipairs(offsets) do
+                  local nx = x + d[1]
+                  local ny = y + d[2]
+                  if nx < 0 or nx >= w or ny < 0 or ny >= h or not opaque[ny][nx] then
+                    on_edge = true
+                    break
+                  end
+                end
+                if on_edge then
+                  dst:drawPixel(x, y, outline_color)
+                  pixels_outlined = pixels_outlined + 1
+                end
+              end
+            else
+              if not is_opaque then
+                local touches_opaque = false
+                for _, d in ipairs(offsets) do
+                  local nx = x + d[1]
+                  local ny = y + d[2]
+                  if nx >= 0 and nx < w and ny >= 0 and ny < h and opaque[ny][nx] then
+                    touches_opaque = true
+                    break
+                  end
+                end
+                if touches_opaque then
+                  dst:drawPixel(x, y, outline_color)
+                  pixels_outlined = pixels_outlined + 1
+                end
+              end
+            end
+          end
+        end
+
+        cel.image = dst
+        cel.position = Point(0, 0)
+        table.insert(frames_processed, f)
+      end
+    end
+  end)
+
+  sprite:saveAs(PARAMS.file_path)
+
+  local result = {
+    ok = true,
+    file_path = PARAMS.file_path,
+    layer_name = layer.name,
+    connectivity = PARAMS.connectivity,
+    inner = is_inner,
+    hex_color = PARAMS.hex_color,
+    frames_processed = frames_processed,
+    pixels_outlined = pixels_outlined
+  }
+  sprite:close()
+  write_result(result)
+end)

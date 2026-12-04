@@ -1,0 +1,28 @@
+run_safely(function()
+  local sprite = open_sprite(PARAMS.file_path)
+
+  local layer_existed = find_layer_by_name(sprite.layers, PARAMS.layer_name) ~= nil
+  local layer = ensure_layer(sprite, PARAMS.layer_name)
+  ensure_frame(sprite, PARAMS.frame_number)
+
+  local cel = layer:cel(PARAMS.frame_number)
+  local cel_created = false
+  if not cel then
+    cel = sprite:newCel(layer, PARAMS.frame_number)
+    cel_created = true
+  end
+
+  sprite:saveAs(PARAMS.file_path)
+
+  local result = {
+    ok = true,
+    file_path = PARAMS.file_path,
+    layer_name = layer.name,
+    layer_created = not layer_existed,
+    frame_number = PARAMS.frame_number,
+    cel_created = cel_created,
+    total_frames = #sprite.frames
+  }
+  sprite:close()
+  write_result(result)
+end)

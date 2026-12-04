@@ -1,0 +1,139 @@
+run_safely(function()
+  local sprite = open_sprite(PARAMS.file_path)
+  local total_before = #sprite.frames
+
+  local start_frame = PARAMS.start_frame
+  local end_frame = PARAMS.end_frame
+  local steps = PARAMS.steps
+  local effect = PARAMS.effect
+
+  if start_frame < 1 or start_frame > total_before then
+    fail_with("start_frame (" .. tostring(start_frame) .. ") out of bounds (1.." .. tostring(total_before) .. ").")
+  end
+  if end_frame <= start_frame or end_frame > total_before then
+    fail_with("end_frame (" .. tostring(end_frame) .. ") must be in (" .. tostring(start_frame + 1) .. ".." .. tostring(total_before) .. ").")
+  end
+
+  local layer = find_layer_by_name(sprite.layers, PARAMS.layer_name)
+  if not layer then
+    fail_with("Layer not found: " .. tostring(PARAMS.layer_name))
+  end
+  if layer.isGroup then
+    fail_with("Layer '" .. tostring(PARAMS.layer_name) .. "' is a group layer.")
+  end
+
+  local start_cel = layer:cel(start_frame)
+  local end_cel = layer:cel(end_frame)
+  if not start_cel and not end_cel then
+    fail_with("Neither start_frame nor end_frame has a cel on layer '" .. tostring(PARAMS.layer_name) .. "'.")
+  end
+
+  local base_snapshots = snapshot_frame_cels(sprite, start_frame)
+  local start_duration = sprite.frames[start_frame].duration
+
+  local start_pos = start_cel and Point(start_cel.position.x, start_cel.position.y) or (end_cel and Point(end_cel.position.x, end_cel.position.y) or Point(0, 0))
+  local end_pos = end_cel and Point(end_cel.position.x, end_cel.position.y) or start_pos
+  local start_opacity = start_cel and start_cel.opacity or 0
+  local end_opacity = end_cel and end_cel.opacity or 0
+
+  -- Prepare full-canvas reference for slide pixel offset fallback and flash_color blending
+  local ref_cel = start_cel or end_cel
+  local ref_img = ref_cel.image:clone()
+  local ref_pos = Point(ref_cel.position.x, ref_cel.position.y)
+
+  local slide_pixel_dx = 0
+  local slide_pixel_dy = 0
+  local use_pixel_slide = false
+  if effect == "slide" and start_cel and end_cel and start_pos.x == end_pos.x and start_pos.y == end_pos.y then
+    local sb = start_cel.image:shrinkBounds()
+    local eb = end_cel.image:shrinkBounds()
+    if not sb.isEmpty and not eb.isEmpty then
+      slide_pixel_dx = eb.x - sb.x
+      slide_pixel_dy = eb.y - sb.y
+      use_pixel_slide = (slide_pixel_dx ~= 0 or slide_pixel_dy ~= 0)
+    end
+  end
+
+  local target_r, target_g, target_b = 255, 255, 255
+  if effect == "flash_color" then
+    local tc = hex_to_color(PARAMS.target_hex_color or "#FFFFFFFF")
+    target_r, target_g, target_b = tc.red, tc.green, tc.blue
+  end
+
+  local generated_frames = {}
+
+  app.transaction("Generate Tween Frames", function()
+    for i = 1, steps do
+      local insert_idx = start_frame + i
+      local t = i / (steps + 1)
+
+      sprite:newEmptyFrame(insert_idx)
+      sprite.frames[insert_idx].duration = start_duration
+      restore_frame_cels(sprite, insert_idx, base_snapshots, layer)
+
+      if effect == "fade" then
+        local interp_opacity = math.floor(start_opacity + (end_opacity - start_opacity) * t + 0.5)
+        interp_opacity = math.max(0, math.min(255, interp_opacity))
+        local new_cel = sprite:newCel(layer, insert_idx, ref_img:clone(), ref_pos)
+        new_cel.opacity = interp_opacity
+
+      elseif effect == "slide" then
+        if use_pixel_slide then
+          local ox = math.floor(slide_pixel_dx * t + 0.5)
+          local oy = math.floor(slide_pixel_dy * t + 0.5)
+          local canvas_src = Image(sprite.spec)
+          canvas_src:drawImage(ref_img, ref_pos)
+          local canvas_dst = Image(sprite.spec)
+          canvas_dst:drawImage(canvas_src, Point(ox, oy))
+          local new_cel = sprite:newCel(layer, insert_idx, canvas_dst, Point(0, 0))
+          new_cel.opacity = start_cel and start_cel.opacity or 255
+        else
+          local ix = math.floor(start_pos.x + (end_pos.x - start_pos.x) * t + 0.5)
+          local iy = math.floor(start_pos.y + (end_pos.y - start_pos.y) * t + 0.5)
+          local new_cel = sprite:newCel(layer, insert_idx, ref_img:clone(), Point(ix, iy))
+          new_cel.opacity = start_cel and start_cel.opacity or 255
+        end
+
+      elseif effect == "flash_color" then
+        -- Peak flash on first generated frame, fading cleanly back to original color toward end_frame
+        local k = 1.0 - ((i - 1) / steps)
+        local flashed = Image(ref_img.spec)
+        for y = 0, ref_img.height - 1 do
+          for x = 0, ref_img.width - 1 do
+            local px = ref_img:getPixel(x, y)
+            local r, g, b, a = pixel_to_rgba(sprite, ref_img, px)
+            if a > 0 then
+              local nr = math.floor(r + (target_r - r) * k + 0.5)
+              local ng = math.floor(g + (target_g - g) * k + 0.5)
+              local nb = math.floor(b + (target_b - b) * k + 0.5)
+              flashed:drawPixel(x, y, Color { r = nr, g = ng, b = nb, a = a })
+            else
+              flashed:drawPixel(x, y, px)
+            end
+          end
+        end
+        local new_cel = sprite:newCel(layer, insert_idx, flashed, ref_pos)
+        new_cel.opacity = start_cel and start_cel.opacity or 255
+      else
+        fail_with("Unsupported tween effect: " .. tostring(effect))
+      end
+
+      table.insert(generated_frames, insert_idx)
+    end
+  end)
+
+  sprite:saveAs(PARAMS.file_path)
+
+  local result = {
+    ok = true,
+    file_path = PARAMS.file_path,
+    layer_name = layer.name,
+    effect = effect,
+    start_frame = start_frame,
+    new_end_frame = end_frame + steps,
+    generated_frames = generated_frames,
+    frames_count = #sprite.frames
+  }
+  sprite:close()
+  write_result(result)
+end)

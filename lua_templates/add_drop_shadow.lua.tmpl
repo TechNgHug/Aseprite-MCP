@@ -1,0 +1,110 @@
+run_safely(function()
+  local sprite = open_sprite(PARAMS.file_path)
+  local total_frames = #sprite.frames
+
+  local src_layer = find_layer_by_name(sprite.layers, PARAMS.source_layer)
+  if not src_layer then
+    fail_with("Source layer not found: " .. tostring(PARAMS.source_layer))
+  end
+  if src_layer.isGroup then
+    fail_with("Source layer '" .. tostring(PARAMS.source_layer) .. "' is a group layer.")
+  end
+  if PARAMS.shadow_layer == PARAMS.source_layer then
+    fail_with("shadow_layer must be different from source_layer.")
+  end
+
+  local target_frames = {}
+  if PARAMS.frame_number ~= nil then
+    if PARAMS.frame_number < 1 or PARAMS.frame_number > total_frames then
+      fail_with("frame_number (" .. tostring(PARAMS.frame_number) .. ") out of bounds (1.." .. tostring(total_frames) .. ").")
+    end
+    table.insert(target_frames, PARAMS.frame_number)
+  else
+    for f = 1, total_frames do
+      table.insert(target_frames, f)
+    end
+  end
+
+  local shd_color = hex_to_color(PARAMS.hex_color)
+  local w = sprite.width
+  local h = sprite.height
+  local ox = PARAMS.offset_x
+  local oy = PARAMS.offset_y
+  local flatten_oval = PARAMS.flatten_oval == true
+  local frames_processed = {}
+  local shd_layer_name = PARAMS.shadow_layer
+
+  app.transaction("Add Drop Shadow", function()
+    local shd_layer = ensure_layer(sprite, PARAMS.shadow_layer)
+    restack_layer_below(shd_layer, src_layer)
+    shd_layer_name = shd_layer.name
+
+    for _, f in ipairs(target_frames) do
+      local src_cel = src_layer:cel(f)
+      if src_cel then
+        local src = Image(sprite.spec)
+        src:drawImage(src_cel.image, src_cel.position)
+        local dst = Image(sprite.spec)
+
+        if flatten_oval then
+          local bounds = src:shrinkBounds()
+          if not bounds.isEmpty then
+            local cx = bounds.x + (bounds.width - 1) / 2.0 + ox
+            local cy = bounds.y + bounds.height - 1 + oy
+            local rx = math.max(1.5, bounds.width * 0.45)
+            local ry = math.max(1.0, math.min(4.0, bounds.height * 0.18))
+
+            local min_y = math.max(0, math.floor(cy - ry))
+            local max_y = math.min(h - 1, math.ceil(cy + ry))
+            local min_x = math.max(0, math.floor(cx - rx))
+            local max_x = math.min(w - 1, math.ceil(cx + rx))
+
+            for y = min_y, max_y do
+              local dy = (y - cy) / ry
+              for x = min_x, max_x do
+                local dx = (x - cx) / rx
+                if (dx * dx + dy * dy) <= 1.0 then
+                  dst:drawPixel(x, y, shd_color)
+                end
+              end
+            end
+          end
+        else
+          for y = 0, h - 1 do
+            local ty = y + oy
+            if ty >= 0 and ty < h then
+              for x = 0, w - 1 do
+                local tx = x + ox
+                if tx >= 0 and tx < w then
+                  local _, _, _, a = pixel_to_rgba(sprite, src, src:getPixel(x, y))
+                  if a > 0 then
+                    dst:drawPixel(tx, ty, Color { r = shd_color.red, g = shd_color.green, b = shd_color.blue, a = a })
+                  end
+                end
+              end
+            end
+          end
+        end
+
+        local shd_cel = sprite:newCel(shd_layer, f, dst, Point(0, 0))
+        shd_cel.opacity = PARAMS.opacity
+        table.insert(frames_processed, f)
+      end
+    end
+  end)
+
+  sprite:saveAs(PARAMS.file_path)
+
+  local result = {
+    ok = true,
+    file_path = PARAMS.file_path,
+    source_layer = src_layer.name,
+    shadow_layer = shd_layer_name,
+    flatten_oval = flatten_oval,
+    opacity = PARAMS.opacity,
+    offset = { x = ox, y = oy },
+    frames_processed = frames_processed
+  }
+  sprite:close()
+  write_result(result)
+end)

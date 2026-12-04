@@ -1,0 +1,154 @@
+run_safely(function()
+  local sprite = open_sprite(PARAMS.file_path)
+  local start_frame = PARAMS.start_frame
+  local num_frames = PARAMS.num_frames
+  local end_frame = start_frame + num_frames - 1
+
+  local palette_colors = {}
+  for _, hex_str in ipairs(PARAMS.colors) do
+    table.insert(palette_colors, hex_to_color(hex_str))
+  end
+
+  -- Deterministic LCG pseudo-random generator for reproducible bursts
+  local rng_state = (PARAMS.seed ~= nil) and math.abs(math.floor(PARAMS.seed)) or 133742
+  if rng_state == 0 then
+    rng_state = 1
+  end
+  local function next_rand()
+    rng_state = (1103515245 * rng_state + 12345) % 2147483648
+    return rng_state / 2147483648.0
+  end
+  local function rand_range(a, b)
+    return a + (b - a) * next_rand()
+  end
+
+  local particles = {}
+  local preset = PARAMS.preset
+  local ox = PARAMS.origin_x
+  local oy = PARAMS.origin_y
+
+  for i = 1, PARAMS.particle_count do
+    local p = {
+      x = ox + rand_range(-0.5, 0.5),
+      y = oy + rand_range(-0.5, 0.5),
+      vx = 0,
+      vy = 0,
+      ax = 0,
+      ay = 0,
+      size = 1,
+      life_max = math.max(1.0, num_frames * rand_range(0.65, 1.0)),
+      phase = rand_range(0, math.pi * 2)
+    }
+    if preset == "explosion" then
+      local angle = rand_range(0, math.pi * 2)
+      local speed = rand_range(1.0, 3.2)
+      p.vx = math.cos(angle) * speed
+      p.vy = math.sin(angle) * speed
+      p.ax = -p.vx * 0.12
+      p.ay = -p.vy * 0.12
+      p.size = (next_rand() < 0.45) and 2 or 1
+    elseif preset == "sparks" then
+      p.vx = rand_range(-2.6, 2.6)
+      p.vy = rand_range(-3.4, -0.7)
+      p.ay = 0.48
+      p.size = 1
+    elseif preset == "dust" then
+      local dir = (next_rand() < 0.5) and -1 or 1
+      p.x = ox + rand_range(-2.0, 2.0)
+      p.y = oy + rand_range(-1.0, 1.0)
+      p.vx = dir * rand_range(0.5, 1.8)
+      p.vy = rand_range(-0.75, -0.15)
+      p.ax = -p.vx * 0.14
+      p.size = (next_rand() < 0.6) and 2 or 1
+    elseif preset == "magic_aura" then
+      p.x = ox + rand_range(-5.5, 5.5)
+      p.y = oy + rand_range(-3.5, 3.5)
+      p.vx = rand_range(-0.25, 0.25)
+      p.vy = rand_range(-1.2, -0.45)
+      p.size = 1
+    else
+      fail_with("Unsupported particle preset: " .. tostring(preset))
+    end
+    table.insert(particles, p)
+  end
+
+  local w = sprite.width
+  local h = sprite.height
+  local frames_written = {}
+
+  local function draw_clamped(img, px, py, col)
+    local ix = math.floor(px + 0.5)
+    local iy = math.floor(py + 0.5)
+    if ix >= 0 and ix < w and iy >= 0 and iy < h then
+      img:drawPixel(ix, iy, col)
+    end
+  end
+
+  app.transaction("Generate Particle Burst", function()
+    local layer = ensure_layer(sprite, PARAMS.layer_name)
+    ensure_frame(sprite, end_frame)
+
+    for step = 0, num_frames - 1 do
+      local f = start_frame + step
+      local cel = ensure_canvas_cel(sprite, layer, f)
+      local img = cel.image
+
+      for _, p in ipairs(particles) do
+        local life_t = step / math.max(1, p.life_max - 1)
+        if life_t <= 1.0 then
+          local cidx = math.min(#palette_colors, math.max(1, math.floor(life_t * #palette_colors) + 1))
+          local base_col = palette_colors[cidx]
+          local fade = (preset == "explosion" or preset == "dust" or preset == "magic_aura") and math.max(0.2, 1.0 - life_t * 0.75) or 1.0
+          local col = Color {
+            r = base_col.red,
+            g = base_col.green,
+            b = base_col.blue,
+            a = math.max(1, math.floor(base_col.alpha * fade + 0.5))
+          }
+
+          local draw_x = p.x
+          if preset == "magic_aura" then
+            draw_x = draw_x + math.sin(step * 0.9 + p.phase) * 1.1
+          end
+
+          draw_clamped(img, draw_x, p.y, col)
+
+          if preset == "sparks" then
+            -- 2-pixel directional spark streak
+            local tx = draw_x - (p.vx >= 0 and 1 or -1)
+            local ty = p.y - (p.vy >= 0 and 1 or -1)
+            draw_clamped(img, tx, ty, col)
+          elseif p.size >= 2 and life_t < 0.6 then
+            draw_clamped(img, draw_x + 1, p.y, col)
+            draw_clamped(img, draw_x, p.y + 1, col)
+            draw_clamped(img, draw_x + 1, p.y + 1, col)
+          end
+        end
+
+        -- Advance particle physics for next frame
+        p.x = p.x + p.vx
+        p.y = p.y + p.vy
+        p.vx = p.vx + p.ax
+        p.vy = p.vy + p.ay
+      end
+
+      table.insert(frames_written, f)
+    end
+  end)
+
+  sprite:saveAs(PARAMS.file_path)
+
+  local result = {
+    ok = true,
+    file_path = PARAMS.file_path,
+    layer_name = PARAMS.layer_name,
+    preset = preset,
+    start_frame = start_frame,
+    num_frames = num_frames,
+    frames_written = frames_written,
+    frames_count = #sprite.frames,
+    particle_count = PARAMS.particle_count
+  }
+  sprite:close()
+  write_result(result)
+end)

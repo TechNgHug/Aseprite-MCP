@@ -1,0 +1,45 @@
+run_safely(function()
+  local sprite = open_sprite(PARAMS.file_path)
+  local scale = PARAMS.scale or 1
+
+  if scale > 1 then
+    sprite:resize(sprite.width * scale, sprite.height * scale)
+  end
+
+  local metadata_path = nil
+  local ext = app.fs.fileExtension(PARAMS.output_path):lower()
+
+  if PARAMS.export_spritesheet then
+    metadata_path = PARAMS.metadata_json_path
+    app.command.ExportSpriteSheet {
+      ui = false,
+      askOverwrite = false,
+      type = SpriteSheetType.PACKED,
+      textureFilename = PARAMS.output_path,
+      dataFilename = metadata_path,
+      dataFormat = SpriteSheetDataFormat.JSON_ARRAY,
+      listLayers = true,
+      listTags = true,
+      listSlices = true
+    }
+  elseif (ext == "png" or ext == "bmp" or ext == "jpg" or ext == "jpeg" or ext == "tga") and #sprite.frames > 1 then
+    local img = Image(sprite.spec)
+    img:drawSprite(sprite, 1)
+    img:saveAs(PARAMS.output_path)
+  else
+    sprite:saveCopyAs(PARAMS.output_path)
+  end
+
+  local result = {
+    ok = true,
+    file_path = PARAMS.file_path,
+    output_path = PARAMS.output_path,
+    metadata_path = metadata_path,
+    scale = scale,
+    export_spritesheet = PARAMS.export_spritesheet,
+    exported_width = sprite.width,
+    exported_height = sprite.height
+  }
+  sprite:close()
+  write_result(result)
+end)

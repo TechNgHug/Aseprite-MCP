@@ -1,0 +1,12 @@
+{
+  "mcpServers": {
+    "aseprite-old": {
+      "command": "D:/Aseprite MCP/.venv/Scripts/python.exe",
+      "args": ["D:/Aseprite MCP/mcp_cli.py", "--profile", "old", "--workspace", "D:/Aseprite MCP/artifacts"]
+    },
+    "aseprite-new": {
+      "command": "D:/Aseprite MCP/.venv/Scripts/python.exe",
+      "args": ["D:/Aseprite MCP/mcp_cli.py", "--profile", "new", "--workspace", "D:/Aseprite MCP/artifacts"]
+    }
+  }
+}

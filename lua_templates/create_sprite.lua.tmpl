@@ -1,0 +1,18 @@
+run_safely(function()
+  local mode = parse_color_mode(PARAMS.color_mode)
+  local sprite = Sprite(PARAMS.width, PARAMS.height, mode)
+  app.activeSprite = sprite
+
+  sprite:saveAs(PARAMS.output_path)
+
+  local info = {
+    ok = true,
+    output_path = PARAMS.output_path,
+    width = sprite.width,
+    height = sprite.height,
+    color_mode = color_mode_name(sprite.colorMode),
+    frames_count = #sprite.frames
+  }
+  sprite:close()
+  write_result(info)
+end)

@@ -1,0 +1,25 @@
+run_safely(function()
+  local sprite = open_sprite(PARAMS.file_path)
+
+  local layers = {}
+  collect_layers_metadata(sprite.layers, layers)
+
+  local frame_durations = collect_frame_durations(sprite)
+  local tags = collect_tags_metadata(sprite)
+
+  local info = {
+    ok = true,
+    file_path = PARAMS.file_path,
+    width = sprite.width,
+    height = sprite.height,
+    color_mode = color_mode_name(sprite.colorMode),
+    frames_count = #sprite.frames,
+    frames = frame_durations,
+    frame_durations = frame_durations,
+    layers = layers,
+    tags = tags,
+    palette = collect_palette_hex(sprite)
+  }
+  sprite:close()
+  write_result(info)
+end)

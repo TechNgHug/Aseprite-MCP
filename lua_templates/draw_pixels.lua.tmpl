@@ -1,0 +1,36 @@
+run_safely(function()
+  local sprite = open_sprite(PARAMS.file_path)
+  local layer = ensure_layer(sprite, PARAMS.layer_name)
+  local cel = ensure_canvas_cel(sprite, layer, PARAMS.frame_number)
+
+  local drawn = 0
+  local skipped_out_of_bounds = 0
+  local img = cel.image
+
+  app.transaction("Draw Pixels", function()
+    for _, px in ipairs(PARAMS.pixels) do
+      local x = px.x
+      local y = px.y
+      if x >= 0 and x < sprite.width and y >= 0 and y < sprite.height then
+        local color = hex_to_color(px.hex_color)
+        img:drawPixel(x, y, color)
+        drawn = drawn + 1
+      else
+        skipped_out_of_bounds = skipped_out_of_bounds + 1
+      end
+    end
+  end)
+
+  sprite:saveAs(PARAMS.file_path)
+
+  local result = {
+    ok = true,
+    file_path = PARAMS.file_path,
+    layer_name = layer.name,
+    frame_number = PARAMS.frame_number,
+    pixels_drawn = drawn,
+    pixels_skipped_out_of_bounds = skipped_out_of_bounds
+  }
+  sprite:close()
+  write_result(result)
+end)

@@ -1,0 +1,12 @@
+{
+  "mcpServers": {
+    "aseprite-old": {
+      "httpUrl": "http://127.0.0.1:8765/mcp",
+      "headers": {"Authorization": "Bearer REPLACE_WITH_YOUR_PRIVATE_TOKEN"}
+    },
+    "aseprite-new": {
+      "httpUrl": "http://127.0.0.1:8766/mcp",
+      "headers": {"Authorization": "Bearer REPLACE_WITH_YOUR_PRIVATE_TOKEN"}
+    }
+  }
+}

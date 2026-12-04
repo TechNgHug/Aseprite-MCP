@@ -1,0 +1,33 @@
+run_safely(function()
+  local sprite = open_sprite(PARAMS.file_path)
+  local total_frames = #sprite.frames
+
+  for _, item in ipairs(PARAMS.frame_durations) do
+    if item.frame_number < 1 or item.frame_number > total_frames then
+      fail_with("frame_number (" .. tostring(item.frame_number) .. ") out of bounds (1.." .. tostring(total_frames) .. ").")
+    end
+  end
+
+  local updated = {}
+  app.transaction("Set Frame Duration", function()
+    for _, item in ipairs(PARAMS.frame_durations) do
+      local f = sprite.frames[item.frame_number]
+      f.duration = item.duration_ms / 1000.0
+      table.insert(updated, {
+        frame_number = item.frame_number,
+        duration_ms = math.floor(f.duration * 1000 + 0.5)
+      })
+    end
+  end)
+
+  sprite:saveAs(PARAMS.file_path)
+
+  local result = {
+    ok = true,
+    file_path = PARAMS.file_path,
+    updated_frames = updated,
+    frame_durations = collect_frame_durations(sprite)
+  }
+  sprite:close()
+  write_result(result)
+end)

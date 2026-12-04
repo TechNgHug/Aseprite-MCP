@@ -1,0 +1,61 @@
+run_safely(function()
+  local sprite = open_sprite(PARAMS.file_path)
+
+  if PARAMS.frame_number < 1 or PARAMS.frame_number > #sprite.frames then
+    fail_with("frame_number (" .. tostring(PARAMS.frame_number) .. ") out of bounds (1.." .. tostring(#sprite.frames) .. ").")
+  end
+
+  local layer = find_layer_by_name(sprite.layers, PARAMS.layer_name)
+  if not layer then
+    fail_with("Layer not found: " .. tostring(PARAMS.layer_name))
+  end
+  if layer.isGroup then
+    fail_with("Layer '" .. tostring(PARAMS.layer_name) .. "' is a group layer.")
+  end
+
+  local cel = layer:cel(PARAMS.frame_number)
+  if not cel then
+    fail_with("No cel found at frame " .. tostring(PARAMS.frame_number) .. " on layer '" .. tostring(PARAMS.layer_name) .. "'.")
+  end
+
+  local w = sprite.width
+  local h = sprite.height
+  local dx = PARAMS.dx
+  local dy = PARAMS.dy
+  local wrap = PARAMS.wrap
+
+  local src = Image(sprite.spec)
+  src:drawImage(cel.image, cel.position)
+
+  local dst = Image(sprite.spec)
+  if wrap then
+    for y = 0, h - 1 do
+      local ny = (y + dy) % h
+      for x = 0, w - 1 do
+        local nx = (x + dx) % w
+        dst:drawPixel(nx, ny, src:getPixel(x, y))
+      end
+    end
+  else
+    dst:drawImage(src, Point(dx, dy))
+  end
+
+  app.transaction("Shift Cel Content", function()
+    cel.image = dst
+    cel.position = Point(0, 0)
+  end)
+
+  sprite:saveAs(PARAMS.file_path)
+
+  local result = {
+    ok = true,
+    file_path = PARAMS.file_path,
+    layer_name = layer.name,
+    frame_number = PARAMS.frame_number,
+    dx = dx,
+    dy = dy,
+    wrap = wrap
+  }
+  sprite:close()
+  write_result(result)
+end)

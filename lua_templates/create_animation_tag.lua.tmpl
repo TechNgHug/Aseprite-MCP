@@ -1,0 +1,43 @@
+run_safely(function()
+  local sprite = open_sprite(PARAMS.file_path)
+  local total_frames = #sprite.frames
+
+  if PARAMS.from_frame < 1 or PARAMS.from_frame > total_frames then
+    fail_with("from_frame (" .. tostring(PARAMS.from_frame) .. ") out of bounds (1.." .. tostring(total_frames) .. ").")
+  end
+  if PARAMS.to_frame < PARAMS.from_frame or PARAMS.to_frame > total_frames then
+    fail_with("to_frame (" .. tostring(PARAMS.to_frame) .. ") out of bounds (" .. tostring(PARAMS.from_frame) .. ".." .. tostring(total_frames) .. ").")
+  end
+
+  local dir_val = parse_ani_dir(PARAMS.ani_dir)
+
+  app.transaction("Create Animation Tag", function()
+    -- Replace existing tag with same name if present to keep tag creation idempotent
+    for _, existing in ipairs(sprite.tags) do
+      if existing.name == PARAMS.tag_name then
+        sprite:deleteTag(existing)
+        break
+      end
+    end
+
+    local tag = sprite:newTag(PARAMS.from_frame, PARAMS.to_frame)
+    tag.name = PARAMS.tag_name
+    tag.aniDir = dir_val
+  end)
+
+  sprite:saveAs(PARAMS.file_path)
+
+  local result = {
+    ok = true,
+    file_path = PARAMS.file_path,
+    tag = {
+      name = PARAMS.tag_name,
+      from_frame = PARAMS.from_frame,
+      to_frame = PARAMS.to_frame,
+      ani_dir = PARAMS.ani_dir
+    },
+    tags = collect_tags_metadata(sprite)
+  }
+  sprite:close()
+  write_result(result)
+end)

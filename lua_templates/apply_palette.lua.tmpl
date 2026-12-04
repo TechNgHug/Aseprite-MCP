@@ -1,0 +1,24 @@
+run_safely(function()
+  local sprite = open_sprite(PARAMS.file_path)
+  local colors = PARAMS.colors
+  local pal = Palette(#colors)
+
+  for i, hex_str in ipairs(colors) do
+    pal:setColor(i - 1, hex_to_color(hex_str))
+  end
+
+  app.transaction("Apply Palette", function()
+    sprite:setPalette(pal)
+  end)
+
+  sprite:saveAs(PARAMS.file_path)
+
+  local result = {
+    ok = true,
+    file_path = PARAMS.file_path,
+    palette_size = #colors,
+    palette = collect_palette_hex(sprite)
+  }
+  sprite:close()
+  write_result(result)
+end)

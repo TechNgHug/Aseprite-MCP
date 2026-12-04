@@ -1,0 +1,34 @@
+run_safely(function()
+  local sprite = open_sprite(PARAMS.file_path)
+  local frame_num = PARAMS.frame_number or 1
+  if frame_num < 1 or frame_num > #sprite.frames then
+    frame_num = 1
+  end
+
+  local img = Image(sprite.spec)
+  img:drawSprite(sprite, frame_num)
+  img:saveAs(PARAMS.preview_png_path)
+
+  local layers = {}
+  collect_layers_metadata(sprite.layers, layers)
+
+  local frame_durations = collect_frame_durations(sprite)
+  local tags = collect_tags_metadata(sprite)
+
+  local info = {
+    ok = true,
+    file_path = PARAMS.file_path,
+    frame_number = frame_num,
+    width = sprite.width,
+    height = sprite.height,
+    color_mode = color_mode_name(sprite.colorMode),
+    frames_count = #sprite.frames,
+    frames = frame_durations,
+    frame_durations = frame_durations,
+    tags = tags,
+    layers = layers,
+    palette = collect_palette_hex(sprite)
+  }
+  sprite:close()
+  write_result(info)
+end)

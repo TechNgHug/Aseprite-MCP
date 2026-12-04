@@ -1,0 +1,79 @@
+run_safely(function()
+  local sprite = open_sprite(PARAMS.file_path)
+  local total_frames = #sprite.frames
+
+  if PARAMS.frame_number < 1 or PARAMS.frame_number > total_frames then
+    fail_with("frame_number (" .. tostring(PARAMS.frame_number) .. ") out of bounds (1.." .. tostring(total_frames) .. ").")
+  end
+
+  local src_layer = find_layer_by_name(sprite.layers, PARAMS.source_layer)
+  if not src_layer then
+    fail_with("Source layer not found: " .. tostring(PARAMS.source_layer))
+  end
+  if src_layer.isGroup then
+    fail_with("Source layer '" .. tostring(PARAMS.source_layer) .. "' is a group layer.")
+  end
+  if PARAMS.trail_layer == PARAMS.source_layer then
+    fail_with("trail_layer must be different from source_layer.")
+  end
+
+  local tint = hex_to_color(PARAMS.hex_color)
+  local w = sprite.width
+  local h = sprite.height
+  local steps = PARAMS.trail_steps
+  local sampled_frames = {}
+  local trail_layer_name = PARAMS.trail_layer
+
+  app.transaction("Draw Motion Trail", function()
+    local trail_layer = ensure_layer(sprite, PARAMS.trail_layer)
+    restack_layer_below(trail_layer, src_layer)
+    trail_layer_name = trail_layer.name
+
+    local dst = Image(sprite.spec)
+
+    -- Composite oldest -> newest preceding frames so recent ghosts appear stronger
+    for step = steps, 1, -1 do
+      local prev_f = PARAMS.frame_number - step
+      if prev_f >= 1 then
+        local prev_cel = src_layer:cel(prev_f)
+        if prev_cel then
+          table.insert(sampled_frames, prev_f)
+          local src = Image(sprite.spec)
+          src:drawImage(prev_cel.image, prev_cel.position)
+
+          local weight = (steps - step + 1) / (steps + 1)
+          local cel_alpha_scale = prev_cel.opacity / 255.0
+
+          for y = 0, h - 1 do
+            for x = 0, w - 1 do
+              local _, _, _, src_a = pixel_to_rgba(sprite, src, src:getPixel(x, y))
+              if src_a > 0 then
+                local ta = math.max(1, math.floor(src_a * weight * cel_alpha_scale * (tint.alpha / 255.0) + 0.5))
+                local _, _, _, dst_a = pixel_to_rgba(sprite, dst, dst:getPixel(x, y))
+                local out_a = math.min(255, math.floor(ta + dst_a * (1.0 - ta / 255.0) + 0.5))
+                dst:drawPixel(x, y, Color { r = tint.red, g = tint.green, b = tint.blue, a = out_a })
+              end
+            end
+          end
+        end
+      end
+    end
+
+    sprite:newCel(trail_layer, PARAMS.frame_number, dst, Point(0, 0))
+  end)
+
+  sprite:saveAs(PARAMS.file_path)
+
+  local result = {
+    ok = true,
+    file_path = PARAMS.file_path,
+    source_layer = src_layer.name,
+    trail_layer = trail_layer_name,
+    frame_number = PARAMS.frame_number,
+    trail_steps = steps,
+    sampled_frames = sampled_frames,
+    hex_color = PARAMS.hex_color
+  }
+  sprite:close()
+  write_result(result)
+end)
