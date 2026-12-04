@@ -2,6 +2,252 @@
 
 Headless **Model Context Protocol (MCP)** server for automating **Aseprite** pixel art creation, editing, palette management, sprite sheet export, and interactive inspection via an **MCP App** (`ui://aseprite/viewer.html`).
 
+## Hướng dẫn: gõ prompt để AI vẽ bằng Aseprite
+
+Phần này dành cho người dùng Windows với dự án tại `D:\Aseprite MCP`. Có thể bắt đầu bằng **Claude Desktop**, hoặc chọn **Gemini CLI** / **ChatGPT** theo các bước bên dưới. Chỉ cần làm phần dành cho ứng dụng chat bạn muốn dùng.
+
+### Mục lục hướng dẫn
+
+- [1. Hiểu cách hoạt động và chọn phiên bản](#1-hiểu-cách-hoạt-động-và-chọn-phiên-bản)
+- [2. Kiểm tra các file cần thiết](#2-kiểm-tra-các-file-cần-thiết)
+- [3. Kết nối Claude Desktop](#3-kết-nối-claude-desktop)
+- [4. Kết nối Gemini CLI](#4-kết-nối-gemini-cli)
+- [5. Kết nối ChatGPT bằng Secure MCP Tunnel](#5-kết-nối-chatgpt-bằng-secure-mcp-tunnel)
+- [6. Prompt vẽ thử, chỉnh sửa và tạo animation](#6-prompt-vẽ-thử-chỉnh-sửa-và-tạo-animation)
+- [7. Mở kết quả trong Aseprite](#7-mở-kết-quả-trong-aseprite)
+- [8. Xử lý lỗi thường gặp](#8-xử-lý-lỗi-thường-gặp)
+
+### 1. Hiểu cách hoạt động và chọn phiên bản
+
+Luồng sử dụng: **bạn gõ prompt → ứng dụng chat gọi công cụ MCP → Aseprite chạy Lua ở chế độ batch → file ảnh được lưu → chat nhận kết quả/preview**.
+
+Hai kết nối được cấu hình sẵn:
+
+- `aseprite-old`: Aseprite **1.3.2-dev**, executable tại `D:\aseprite_old\build\bin\aseprite.exe`.
+- `aseprite-new`: Aseprite **1.3.18.6-dev**, executable tại `D:\aseprite\build-aseprite\bin\aseprite.exe`.
+
+Nên bắt đầu với `aseprite-new`. Ghi rõ tên kết nối trong prompt để AI chọn đúng phiên bản. Muốn dùng bản cũ, thay `aseprite-new` bằng `aseprite-old`.
+
+**Giới hạn hiện tại:** MCP chỉnh sửa file đã lưu trên ổ đĩa. Nó chưa vẽ trực tiếp từng nét vào tài liệu chưa lưu trong cửa sổ Aseprite. Bạn không cần mở cửa sổ Aseprite để AI tạo file; sau khi AI hoàn thành, mở file bằng Aseprite để xem/chỉnh sửa tiếp. Không nên kỳ vọng cửa sổ đang mở tự cập nhật theo từng lời nhắn.
+
+Các file do cấu hình mẫu tạo ra nằm trong:
+
+```text
+D:\Aseprite MCP\artifacts
+```
+
+Ví dụ `slime.aseprite` trong prompt tương ứng với `D:\Aseprite MCP\artifacts\slime.aseprite`. Muốn AI chỉnh một file có sẵn, hãy sao chép file đó vào thư mục này trước. Nên dùng bản sao cho tài liệu quan trọng vì các lệnh chỉnh sửa có thể lưu đè.
+
+### 2. Kiểm tra các file cần thiết
+
+1. Mở File Explorer, vào `D:\Aseprite MCP`.
+2. Kiểm tra có các file/thư mục sau:
+   - `.venv\Scripts\python.exe`.
+   - `mcp_cli.py`, `server.py`, `requirements.txt`.
+   - `config\clients.stdio.json` và `config\aseprite-profiles.json`.
+3. Kiểm tra hai executable Aseprite ở đường dẫn trong phần 1. Nếu đã di chuyển chúng, sửa đường dẫn tương ứng trong [config/aseprite-profiles.json](config/aseprite-profiles.json).
+4. Nếu môi trường Python đã được cài trong quá trình triển khai, không cần tạo lại. Nếu chưa có `.venv`, mở PowerShell và chạy:
+
+   ```powershell
+   Set-Location -LiteralPath 'D:\Aseprite MCP'
+   python -m venv .venv
+   & '.\.venv\Scripts\python.exe' -m pip install -r requirements.txt
+   ```
+
+5. Có thể kiểm tra cú pháp lệnh khởi chạy bằng:
+
+   ```powershell
+   Set-Location -LiteralPath 'D:\Aseprite MCP'
+   & '.\.venv\Scripts\python.exe' mcp_cli.py --help
+   ```
+
+Nếu thấy danh sách tùy chọn `--profile`, `--workspace`, `--transport`, bước kiểm tra CLI đã thành công. Đây chưa phải kiểm tra kết nối chat; bước đó được thực hiện bằng `get_runtime_info` sau khi cấu hình client.
+
+### 3. Kết nối Claude Desktop
+
+Các bước này dành cho **Claude Desktop trên Windows**, không phải chỉ mở trang Claude trong trình duyệt.
+
+1. Mở Claude Desktop và đăng nhập.
+2. Vào **Settings → Developer → Edit Config**. Tên/vị trí menu có thể thay đổi theo phiên bản ứng dụng. File cấu hình MCP cục bộ trên Windows là:
+
+   ```text
+   %APPDATA%\Claude\claude_desktop_config.json
+   ```
+
+   Bạn có thể nhấn `Win + R`, nhập `%APPDATA%\Claude`, nhấn Enter rồi mở file bằng trình soạn thảo văn bản. Nếu thư mục/file chưa tồn tại, ưu tiên mở mục cấu hình từ Claude Desktop; khi tạo file thủ công, bảo đảm tên kết thúc bằng `.json`, không phải `.json.txt`.
+
+3. Mở [config/clients.stdio.json](config/clients.stdio.json). Nội dung cấu hình cho máy hiện tại:
+
+   ```json
+   {
+     "mcpServers": {
+       "aseprite-old": {
+         "command": "D:/Aseprite MCP/.venv/Scripts/python.exe",
+         "args": ["D:/Aseprite MCP/mcp_cli.py", "--profile", "old", "--workspace", "D:/Aseprite MCP/artifacts"]
+       },
+       "aseprite-new": {
+         "command": "D:/Aseprite MCP/.venv/Scripts/python.exe",
+         "args": ["D:/Aseprite MCP/mcp_cli.py", "--profile", "new", "--workspace", "D:/Aseprite MCP/artifacts"]
+       }
+     }
+   }
+   ```
+
+4. Nếu file cấu hình đang trống hoặc chỉ có `{}`, dán toàn bộ JSON ở trên. Nếu đã có cấu hình khác, sao lưu file rồi thêm **hai mục `aseprite-old` và `aseprite-new` bên trong `mcpServers` hiện có**. Không tạo thêm khóa `mcpServers` thứ hai và không xóa các mục cũ. Chú ý dấu phẩy giữa các mục; JSON không chấp nhận dấu phẩy sau mục cuối.
+5. Lưu file. Thoát hoàn toàn Claude Desktop, kể cả biểu tượng dưới khay hệ thống bằng **Quit**, rồi mở lại.
+6. Mở một cuộc trò chuyện mới. Kiểm tra danh sách công cụ/kết nối của cuộc trò chuyện có `aseprite-old` và `aseprite-new`; bật kết nối nếu giao diện yêu cầu. Với `stdio`, Claude tự khởi chạy server, **không cần chạy `start-http.ps1`**.
+7. Gửi prompt kiểm tra:
+
+   > Sử dụng kết nối aseprite-new. Hãy thực sự gọi công cụ get_runtime_info và báo lại phiên bản Aseprite, executable cùng thư mục làm việc. Chưa cần tạo hoặc sửa ảnh.
+
+8. Cho phép sử dụng công cụ nếu Claude hỏi. Kết quả đúng phải có:
+   - `profile`: `new`.
+   - `version`: `Aseprite 1.3.18.6-dev`.
+   - `workspace`: `D:\Aseprite MCP\artifacts`.
+   - `mode`: `saved-files-batch-cli`.
+9. Nếu kết quả đúng, chuyển tới phần 6 để vẽ. Nếu chỉ nhận được đoạn giải thích hoặc mã giả mà không có cuộc gọi công cụ, kiểm tra lại kết nối đang bật và thử trong cuộc trò chuyện mới.
+
+Tham khảo [hướng dẫn MCP cục bộ / Claude Desktop](https://modelcontextprotocol.io/docs/develop/connect-local-servers).
+
+### 4. Kết nối Gemini CLI
+
+Các bước này dành cho **Gemini CLI**. Cấu hình này không tự thêm MCP vào mọi giao diện Gemini trên web/điện thoại.
+
+1. Nếu chưa cài Gemini CLI, làm theo [hướng dẫn cài đặt chính thức](https://geminicli.com/docs/get-started/installation/), rồi đăng nhập theo hướng dẫn của CLI.
+2. Mở file cấu hình người dùng:
+
+   ```text
+   C:\Users\Admin\.gemini\settings.json
+   ```
+
+   Nếu tên người dùng Windows khác, đường dẫn tương ứng là `%USERPROFILE%\.gemini\settings.json`. Có thể dùng `.gemini\settings.json` bên trong dự án nếu chỉ muốn cấu hình cho dự án đó.
+
+3. Sao lưu cấu hình hiện có. Thêm hai mục server từ [config/clients.stdio.json](config/clients.stdio.json) vào `mcpServers`, giống bước cấu hình Claude. Giữ nguyên các thiết lập đăng nhập và server khác. Nếu file mới hoàn toàn, dùng toàn bộ JSON mẫu.
+4. Khởi động lại Gemini CLI bằng lệnh `gemini` trong terminal.
+5. Gõ `/mcp` để xem danh sách server và công cụ. Kiểm tra hai kết nối Aseprite đã kết nối được. Nếu dùng quy tắc cho phép/chặn MCP trong Gemini, bảo đảm hai tên server không bị chặn.
+6. Gửi prompt `get_runtime_info` ở phần 3, rồi đối chiếu phiên bản/workspace.
+7. Gửi prompt vẽ ở phần 6. Chấp nhận yêu cầu gọi công cụ theo cơ chế xác nhận của CLI.
+
+Không cần chạy server HTTP khi dùng mẫu `stdio`. Xem [tài liệu MCP của Gemini CLI](https://geminicli.com/docs/tools/mcp-server/) để kiểm tra các mục cấu hình theo phiên bản CLI đang dùng.
+
+### 5. Kết nối ChatGPT bằng Secure MCP Tunnel
+
+ChatGPT cần một kết nối mà dịch vụ có thể truy cập, chẳng hạn **Secure MCP Tunnel**. Dán cấu hình Claude vào ChatGPT hoặc nhập đường dẫn `.exe` không tạo được kết nối. Phần này dùng tunnel tới server `stdio` trên máy Windows; không cần công khai cổng HTTP của dự án.
+
+**Điều kiện:** tài khoản/workspace của bạn phải có quyền thêm custom MCP và sử dụng tunnel. Dự án không cung cấp tài khoản, tunnel ID hoặc runtime key. Nếu giao diện tài khoản không có các tùy chọn tương ứng, cần kiểm tra quyền với quản trị viên hoặc chọn cách Claude/Gemini CLI ở trên.
+
+#### Bước 1: chuẩn bị tunnel-client và quyền tài khoản
+
+1. Mở [kho tunnel-client chính thức của OpenAI](https://github.com/openai/tunnel-client). Cài bản Windows theo hướng dẫn tại đó.
+2. Mở terminal mới và chạy:
+
+   ```powershell
+   tunnel-client help quickstart
+   ```
+
+3. Làm theo quickstart để chọn đúng Platform organization / ChatGPT workspace, tạo hoặc chọn tunnel và cung cấp runtime credentials bằng cơ chế lưu bí mật hoặc biến môi trường được hướng dẫn. Không dán khóa vào chat hoặc commit vào repository.
+4. Có thể bắt đầu với **một tunnel cho `aseprite-new`**. Chỉ tạo tunnel thứ hai khi muốn kết nối thêm bản cũ. Hai tiến trình độc lập phải dùng hai tunnel ID khác nhau.
+
+#### Bước 2: cấu hình tunnel cho bản mới
+
+Trong PowerShell, chạy các lệnh sau sau khi đã có credentials. Thay `YOUR_NEW_TUNNEL_ID` bằng tunnel ID thật của bạn; đây là ID, không phải API key:
+
+```powershell
+$mcpCommand = '"D:/Aseprite MCP/.venv/Scripts/python.exe" "D:/Aseprite MCP/mcp_cli.py" --profile new --workspace "D:/Aseprite MCP/artifacts"'
+tunnel-client init --sample sample_mcp_stdio_local --profile aseprite-new --tunnel-id YOUR_NEW_TUNNEL_ID --mcp-command $mcpCommand
+tunnel-client doctor --profile aseprite-new --explain
+tunnel-client run --profile aseprite-new
+```
+
+Nếu `doctor` báo thiếu credentials, quyền hoặc liên kết workspace, xử lý theo thông báo trước khi tiếp tục. Giữ terminal chạy `tunnel-client run` mở trong thời gian sử dụng MCP. Mỗi tunnel chỉ chạy một runtime đang hoạt động.
+
+#### Bước 3: thêm kết nối trong ChatGPT
+
+1. Mở phần **Plugins / custom MCP** của ChatGPT theo [hướng dẫn kết nối hiện tại](https://developers.openai.com/plugins/deploy/connect-chatgpt). Tên/vị trí menu có thể thay đổi theo tài khoản và phiên bản giao diện.
+2. Chọn **Add custom MCP server** và đặt tên dễ nhận biết, ví dụ `Aseprite New`.
+3. Trong phần **Connection**, chọn **Tunnel**, rồi chọn tunnel vừa tạo hoặc nhập tunnel ID của nó.
+4. Hoàn thành các mục xác thực/xác nhận mà giao diện yêu cầu. Lưu/tạo plugin và kiểm tra danh sách công cụ có `get_runtime_info`, `create_sprite`, `draw_pixels`, `export_sprite`.
+5. Cài/bật plugin cho cuộc trò chuyện. Mở chat mới, dùng `@` để chọn plugin nếu giao diện hỗ trợ cách chọn này.
+6. Gửi prompt gọi `get_runtime_info` ở phần 3. Sau khi xác nhận đúng bản mới và workspace, dùng prompt vẽ ở phần 6, thay tên kết nối bằng tên bạn đã đặt trong ChatGPT khi cần.
+
+#### Bước 4: thêm bản cũ nếu cần
+
+Trong terminal khác, dùng tunnel ID khác:
+
+```powershell
+$mcpCommand = '"D:/Aseprite MCP/.venv/Scripts/python.exe" "D:/Aseprite MCP/mcp_cli.py" --profile old --workspace "D:/Aseprite MCP/artifacts"'
+tunnel-client init --sample sample_mcp_stdio_local --profile aseprite-old --tunnel-id YOUR_OLD_TUNNEL_ID --mcp-command $mcpCommand
+tunnel-client doctor --profile aseprite-old --explain
+tunnel-client run --profile aseprite-old
+```
+
+Lặp lại bước thêm custom MCP trong ChatGPT với tên `Aseprite Old`. Prompt kiểm tra phải trả về `profile: old` và `Aseprite 1.3.2-dev`.
+
+Các bước tunnel/tài khoản phải được kiểm chứng trên tài khoản thực tế của bạn; kết quả test local của dự án không chứng minh đã kết nối tài khoản ChatGPT thành công. Hướng HTTP ở phần kỹ thuật bên dưới dành cho client hỗ trợ URL/header phù hợp, không thay thế các bước cấp quyền tunnel này.
+
+### 6. Prompt vẽ thử, chỉnh sửa và tạo animation
+
+Chỉ thực hiện sau khi `get_runtime_info` trả về đúng phiên bản. Thay tên kết nối nếu bạn đã đặt tên khác trong client. Chọn tên file mới nếu không muốn lưu đè file cũ.
+
+**Tạo ảnh đầu tiên:**
+
+> Sử dụng aseprite-new và thực sự gọi các công cụ MCP. Tạo sprite RGBA 32×32, nền trong suốt, vẽ một nhân vật slime xanh theo phong cách pixel art. Tách layer Body, Eyes và Highlight. Lưu thành slime.aseprite, xuất thêm slime.png và hiển thị preview. Hoàn thành việc tạo file, không chỉ giải thích cách làm. Nếu công cụ báo lỗi, hãy đọc lỗi, sửa tham số rồi thử lại.
+
+Kết quả mong đợi là file `artifacts\slime.aseprite` và `artifacts\slime.png`, kèm báo cáo thành công. Preview có thể xuất hiện dưới dạng ảnh; viewer tương tác chỉ hiện nếu client hỗ trợ MCP Apps. Chất lượng hình vẽ phụ thuộc model và cách model sử dụng các công cụ; không chỉ phụ thuộc việc kết nối MCP thành công.
+
+**Chỉnh sửa file vừa tạo:**
+
+> Tiếp tục dùng aseprite-new để chỉnh slime.aseprite. Đầu tiên gọi get_sprite_info để xem các layer. Đổi thân sang tím, giữ nguyên mắt và highlight, lưu lại slime.aseprite rồi xuất lại slime.png. Hãy thực sự chỉnh file bằng MCP.
+
+**Tạo animation:**
+
+> Dùng aseprite-new tạo animation nhún nhẹ 4 frame cho slime.aseprite. Giữ lại các layer, mỗi frame 120 ms, tạo tag Idle và xuất slime_idle.gif. Lưu cả file .aseprite để tôi có thể sửa tiếp trong Aseprite.
+
+**Dùng bản cũ để kiểm tra:**
+
+> Sử dụng aseprite-old. Gọi get_runtime_info để xác nhận phiên bản, sau đó kiểm tra slime.aseprite và báo kích thước, layer, số frame, thời lượng từng frame cùng các tag. Chưa sửa file.
+
+Đọc chéo sprite đơn giản giữa hai bản đã được kiểm thử; không nên suy ra mọi tính năng/file của bản mới đều tương thích ngược với bản cũ.
+
+### 7. Mở kết quả trong Aseprite
+
+1. Đợi AI báo các công cụ đã hoàn thành thành công.
+2. Mở `D:\aseprite\build-aseprite\bin\aseprite.exe` để dùng bản mới, hoặc `D:\aseprite_old\build\bin\aseprite.exe` để dùng bản cũ.
+3. Chọn **File → Open**, vào `D:\Aseprite MCP\artifacts`, mở `slime.aseprite`.
+4. Mở file `.aseprite` để tiếp tục sửa layer/frame. Dùng `.png` hoặc `.gif` khi cần xem/xuất kết quả ngoài Aseprite.
+5. Sau mỗi lần AI chỉnh tiếp, đóng và mở lại file trong Aseprite để đọc bản mới trên ổ đĩa. Nếu đang có thay đổi thủ công chưa lưu, lưu ra **tên khác** trước khi đóng; không lưu bản đang mở cũ đè lên file AI vừa sửa.
+
+Khóa file của MCP phối hợp giữa các server MCP, không khóa thao tác lưu từ giao diện Aseprite. Khi AI đang sửa một file, hãy đợi hoàn thành trước khi tự lưu file đó.
+
+### 8. Xử lý lỗi thường gặp
+
+**Không thấy `aseprite-old` / `aseprite-new` trong client:** kiểm tra đúng file cấu hình của ứng dụng; kiểm tra JSON, hai đường dẫn Python/script, và việc đã thoát/mở lại ứng dụng. Nếu đã có `mcpServers`, phải thêm mục vào đó thay vì tạo khóa trùng. Với Gemini, gõ `/mcp` để kiểm tra trạng thái.
+
+**Server disconnected / không khởi chạy:** mở PowerShell tại thư mục dự án, chạy lệnh `mcp_cli.py --help` ở phần 2. Nếu báo thiếu module, cài lại dependencies bằng đúng `.venv\Scripts\python.exe`. Nếu Python/script nằm ở vị trí khác, cập nhật `command` và `args` trong cấu hình client. Có thể thử khởi chạy thủ công:
+
+```powershell
+Set-Location -LiteralPath 'D:\Aseprite MCP'
+& '.\.venv\Scripts\python.exe' mcp_cli.py --profile new --workspace 'D:\Aseprite MCP\artifacts'
+```
+
+Server `stdio` có thể đứng chờ đầu vào mà không in giao diện; đó không phải một cuộc trò chuyện. Nhấn `Ctrl+C` để dừng lần thử thủ công rồi dùng client MCP. Nếu có traceback/lỗi startup, xử lý thông báo đó trước.
+
+**`AsepriteNotFoundError`:** kiểm tra executable còn tồn tại và sửa [config/aseprite-profiles.json](config/aseprite-profiles.json), sau đó khởi động lại kết nối.
+
+**`Path must be inside the configured workspace`:** đưa file vào `D:\Aseprite MCP\artifacts` và dùng tên tương đối, ví dụ `slime.aseprite`. Các đường dẫn `..` thoát ra ngoài hoặc symlink/junction trỏ ra ngoài workspace sẽ bị từ chối.
+
+**AI chỉ trả lời văn bản hoặc đưa code:** yêu cầu gọi `get_runtime_info` trước; xác nhận kết nối/plugin đã được bật trong chat hiện tại và chấp nhận yêu cầu sử dụng công cụ. Chỉ có mô tả cách vẽ không chứng minh file đã được tạo.
+
+**Có file nhưng không thấy thay đổi trong cửa sổ Aseprite:** kiểm tra đúng đường dẫn và mở lại file từ ổ đĩa theo phần 7. MCP chưa đồng bộ trực tiếp với tài liệu chưa lưu trong cửa sổ.
+
+**HTTP báo `401 Unauthorized`:** token của client phải khớp `ASEPRITE_MCP_TOKEN` của đúng tiến trình HTTP. Nếu token được tạo lại khi mở terminal khác, cập nhật client cho khớp. Token của server cũ và mới có thể khác nhau. Với cấu hình `stdio`, không cần bước token HTTP.
+
+**HTTP báo `421` hoặc bị từ chối Host:** dùng endpoint `http://127.0.0.1:8765/mcp` cho script khởi chạy profile cũ hoặc `http://127.0.0.1:8766/mcp` cho profile mới. Các cổng này là mặc định của `start-http.ps1`; nếu tự dùng `--port`, lấy đúng cổng bạn đã chọn. Không tự đổi sang tên miền/tunnel HTTP nếu chưa cấu hình lớp bảo vệ phù hợp.
+
+**ChatGPT không thấy tunnel hoặc không gọi được công cụ:** kiểm tra đúng organization/workspace, quyền sử dụng tunnel, `tunnel-client doctor --profile aseprite-new --explain`, và terminal `tunnel-client run` còn hoạt động. Không nhập `localhost` của máy Windows vào ô endpoint cloud rồi kỳ vọng ChatGPT truy cập được.
+
+Các phần tiếp theo là tài liệu kỹ thuật, danh sách công cụ và cách kiểm thử dành cho người phát triển.
+
 ## Architecture
 
 ```text
