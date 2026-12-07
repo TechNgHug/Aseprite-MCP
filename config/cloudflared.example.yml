@@ -1,0 +1,16 @@
+# Copy outside the repository. Replace the UUID, Windows user and both hostnames.
+tunnel: YOUR-TUNNEL-UUID
+credentials-file: 'C:\Users\YOUR-USER\.cloudflared\YOUR-TUNNEL-UUID.json'
+
+ingress:
+  - hostname: ase-new.example.com
+    path: ^/mcp$
+    service: http://127.0.0.1:8766
+    originRequest:
+      httpHostHeader: '127.0.0.1:8766'
+  - hostname: ase-old.example.com
+    path: ^/mcp$
+    service: http://127.0.0.1:8765
+    originRequest:
+      httpHostHeader: '127.0.0.1:8765'
+  - service: http_status:404

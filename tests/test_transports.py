@@ -44,7 +44,9 @@ async def connection(transport, workspace):
         env['ASEPRITE_MCP_TOKEN'] = secrets.token_urlsafe(32)
         url = f'http://127.0.0.1:{port}/mcp'
         with (workspace/'http.log').open('w', encoding='utf-8') as log:
-            process = subprocess.Popen([sys.executable, *args, '--transport', 'streamable-http', '--port',str(port)], env=env, stdout=log, stderr=log)
+            studio = transport == 'studio'
+            studio_args = ['--studio'] if studio else []
+            process = subprocess.Popen([sys.executable, *args, '--transport', 'streamable-http', '--port',str(port), *studio_args], env=env, stdout=log, stderr=log)
             try:
                 async with httpx.AsyncClient() as client:
                     deadline = time.monotonic() + 15
@@ -53,6 +55,11 @@ async def connection(transport, workspace):
                         try:
                             response = await client.get(url, timeout=1)
                             assert response.status_code == 401
+                            if studio:
+                                page = await client.get(url.removesuffix('/mcp') + '/studio')
+                                assert page.status_code == 200
+                                assert '<title>Aseprite Studio' in page.text
+                                assert "connect-src 'self'" in page.headers['content-security-policy']
                             break
                         except (httpx.ConnectError, httpx.TimeoutException):
                             if time.monotonic() > deadline:
@@ -60,7 +67,7 @@ async def connection(transport, workspace):
                             await asyncio.sleep(0.1)
                 async with httpx.AsyncClient(headers={'Authorization':'Bearer '+env['ASEPRITE_MCP_TOKEN']}) as client:
                     rejected = await client.get(url, headers={'Host':'untrusted.example'})
-                    assert rejected.status_code == 421
+                    assert rejected.status_code == (400 if studio else 421)
                     async with streamable_http_client(url, http_client=client) as (read, write):
                         async with ClientSession(read, write) as session:
                             yield session
@@ -73,7 +80,7 @@ async def connection(transport, workspace):
                     process.wait(timeout=5)
 
 
-@pytest.mark.parametrize('transport', ['stdio', 'http'])
+@pytest.mark.parametrize('transport', ['stdio', 'http', 'studio'])
 def test_real_mcp_workflow(transport, tmp_path):
     try:
         exe = resolve_aseprite_path()
@@ -85,6 +92,10 @@ def test_real_mcp_workflow(transport, tmp_path):
             initialized = await session.initialize()
             tools = (await session.list_tools()).tools
             assert len(tools) == 20
+            prompts = await session.list_prompts()
+            assert 'draw_sprite_workflow' in {prompt.name for prompt in prompts.prompts}
+            prompt = await session.get_prompt('draw_sprite_workflow', {'subject': 'moon moth'})
+            assert 'moon moth' in prompt.messages[0].content.text
             runtime = await session.call_tool('get_runtime_info', {})
             assert not runtime.is_error
             data = json.loads(runtime.content[0].text)
@@ -95,10 +106,16 @@ def test_real_mcp_workflow(transport, tmp_path):
             created = await session.call_tool('create_sprite', {'width':16,'height':16,'color_mode':'rgba','output_path':'hero.aseprite'})
             assert not created.is_error, created.content[0].text
             assert any(item.type == 'image' for item in created.content)
+            duplicate = await session.call_tool('create_sprite', {'width':8,'height':8,'color_mode':'rgba','output_path':'hero.aseprite','overwrite':False})
+            assert duplicate.is_error
+            assert duplicate.structured_content['error_type'] == 'FileExistsError'
             painted = await session.call_tool('draw_pixels', {'file_path':'hero.aseprite','layer_name':'Body','frame_number':1,'pixels':[{'x':3,'y':4,'hex_color':'#DC285A'}]})
             assert not painted.is_error, painted.content[0].text
             exported = await session.call_tool('export_sprite', {'file_path':'hero.aseprite','output_path':'hero.png'})
             assert not exported.is_error, exported
+            duplicate_export = await session.call_tool('export_sprite', {'file_path':'hero.aseprite','output_path':'hero.png','overwrite':False})
+            assert duplicate_export.is_error
+            assert duplicate_export.structured_content['error_type'] == 'FileExistsError'
             with Image.open(tmp_path/'hero.png') as image:
                 assert image.size == (16,16)
                 assert image.convert('RGBA').getpixel((3,4)) == (220,40,90,255)

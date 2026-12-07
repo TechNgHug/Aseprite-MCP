@@ -24,6 +24,47 @@ body {
   min-height: 100vh;
 }
 
+.local-studio {
+  max-width: 1220px;
+  margin: 0 auto;
+  padding: 24px clamp(12px, 4vw, 40px);
+}
+
+.local-top, .local-actions, .local-fields {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+}
+
+.local-top {
+  justify-content: space-between;
+  align-items: center;
+  border-bottom: 1px solid #434758;
+  padding-bottom: 16px;
+  margin-bottom: 18px;
+}
+
+.local-top h1 { margin: 0; font-size: 30px; letter-spacing: -0.035em; }
+.local-top p { margin: 4px 0 0; color: #b5bac7; }
+.local-studio h2 { margin: 0 0 12px; font-size: 15px; }
+.local-actions > form { flex: 1 1 360px; }
+.local-fields { margin-bottom: 12px; }
+.local-studio label { display: grid; gap: 4px; }
+.local-studio .local-fields .input { min-width: 0; max-width: 100%; }
+.local-fields input[type='number'] { width: 75px; }
+.local-studio .check-field { display: flex; align-items: center; align-self: end; }
+.connection-info { display: grid; justify-items: start; gap: 4px; overflow-wrap: anywhere; }
+.connection-off { color: #e1ba80; }
+.connect-card { max-width: 420px; }
+.connect-card button { margin-top: 12px; }
+.local-studio .primary-btn { background: #9bd8c0; color: #142720; font-weight: 700; }
+.local-studio .primary-btn:hover:not(:disabled) { background: #b7e8d5; }
+.local-status { margin-bottom: 12px; overflow-wrap: anywhere; color: #b7e8d5; }
+.local-studio .studio { min-height: 0; padding: 18px 0 0; }
+.local-studio .canvas-stage { min-height: 300px; }
+.layer-item { color: inherit; text-align: left; }
+.layer-item:disabled { opacity: 0.55; cursor: default; }
+
 .header {
   display: flex;
   flex-wrap: wrap;

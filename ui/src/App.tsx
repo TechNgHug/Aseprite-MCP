@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
+import type { CallToolResult } from '@modelcontextprotocol/sdk/types.js';
 import {
   App,
   applyDocumentTheme,
@@ -37,7 +38,9 @@ interface SpritePreviewData {
   error?: string;
 }
 
-export default function AppView() {
+export type StudioTool = (name: string, args: Record<string, unknown>) => Promise<CallToolResult>;
+
+export default function AppView({ localTool, opened }: { localTool?: StudioTool; opened?: CallToolResult }) {
   const appRef = useRef<App | null>(null);
   const [connected, setConnected] = useState(false);
   const [loading, setLoading] = useState(false);
@@ -58,6 +61,21 @@ export default function AppView() {
   const currentFilePath = data?.file_path || data?.output_path || '';
 
   useEffect(() => {
+    const sprite = opened?.structuredContent as SpritePreviewData | undefined;
+    if (!sprite) return;
+    setPlaying(false);
+    setData(sprite);
+    setPathInput(sprite.file_path || sprite.output_path || '');
+    setActiveFrame(sprite.frame_number ?? 1);
+    setSelectedLayer(sprite.layers?.find((layer) => layer.is_editable && !layer.is_group)?.name ?? '');
+    setError(null);
+  }, [opened]);
+
+  useEffect(() => {
+    if (localTool) {
+      setConnected(true);
+      return;
+    }
     const app = new App({ name: 'Aseprite Studio', version: '1.0.0' }, {});
     appRef.current = app;
 
@@ -117,27 +135,28 @@ export default function AppView() {
     return () => {
       appRef.current = null;
     };
-  }, []);
+  }, [localTool]);
+
+  const callTool: StudioTool = (name, args) => {
+    if (localTool) return localTool(name, args);
+    if (!appRef.current) return Promise.reject(new Error('MCP connection is unavailable.'));
+    return appRef.current.callServerTool({ name, arguments: args });
+  };
 
   const refreshPreview = async (targetPath: string, frameNumber: number) => {
-    const app = appRef.current;
-    if (!app || !targetPath.trim()) return;
+    if (!connected || !targetPath.trim() || loading) return;
     setLoading(true);
     setError(null);
     try {
-      const res = await app.callServerTool({
-        name: 'app_inspect_sprite',
-        arguments: { file_path: targetPath.trim(), frame_number: frameNumber },
-      });
+      const res = await callTool('app_inspect_sprite', { file_path: targetPath.trim(), frame_number: frameNumber });
       const sc = res.structuredContent as SpritePreviewData | undefined;
       if (res.isError) {
         setError(sc?.error || 'Failed to load sprite preview.');
       } else if (sc) {
         setData(sc);
         if (sc.frame_number) setActiveFrame(sc.frame_number);
-        if (sc.layers && sc.layers.length > 0 && !selectedLayer) {
-          const firstEditable = sc.layers.find((l) => !l.is_group) ?? sc.layers[0];
-          setSelectedLayer(firstEditable.name);
+        if (!sc.layers?.some((layer) => layer.name === selectedLayer && layer.is_editable && !layer.is_group)) {
+          setSelectedLayer(sc.layers?.find((layer) => layer.is_editable && !layer.is_group)?.name ?? '');
         }
       }
     } catch (err: unknown) {
@@ -148,7 +167,7 @@ export default function AppView() {
   };
 
   useEffect(() => {
-    if (!playing || !data?.frames_count || data.frames_count <= 1 || !currentFilePath) {
+    if (!playing || loading || !data?.frames_count || data.frames_count <= 1 || !currentFilePath) {
       return;
     }
     const frameObj = data.frames?.find((f) => f.frame_number === activeFrame);
@@ -158,28 +177,25 @@ export default function AppView() {
       void refreshPreview(currentFilePath, next);
     }, delay);
     return () => window.clearTimeout(timer);
-  }, [playing, activeFrame, data?.frames_count, currentFilePath]);
+  }, [playing, loading, activeFrame, data?.frames_count, currentFilePath]);
 
   const handleCanvasClick = async (e: React.MouseEvent<HTMLImageElement>) => {
-    if (!paintMode || !appRef.current || !currentFilePath || !data?.width || !data?.height) return;
+    if (!paintMode || !connected || loading || playing || !selectedLayer || !currentFilePath || !data?.width || !data?.height) return;
     const rect = e.currentTarget.getBoundingClientRect();
     const px = Math.floor(((e.clientX - rect.left) / rect.width) * data.width);
     const py = Math.floor(((e.clientY - rect.top) / rect.height) * data.height);
     if (px < 0 || py < 0 || px >= data.width || py >= data.height) return;
 
-    const targetLayer = selectedLayer || data.layers?.[0]?.name || 'Layer 1';
     setLoading(true);
+    setError(null);
     try {
-      const res = await appRef.current.callServerTool({
-        name: 'app_paint_pixel',
-        arguments: {
+      const res = await callTool('app_paint_pixel', {
           file_path: currentFilePath,
-          layer_name: targetLayer,
+          layer_name: selectedLayer,
           frame_number: activeFrame,
           x: px,
           y: py,
           hex_color: selectedColor,
-        },
       });
       const sc = res.structuredContent as SpritePreviewData | undefined;
       if (res.isError) {
@@ -248,15 +264,16 @@ export default function AppView() {
             type="text"
             value={pathInput}
             placeholder="Path to .aseprite file..."
+            aria-label="Sprite path"
             onChange={(e) => setPathInput(e.target.value)}
             onKeyDown={(e) => {
-              if (e.key === 'Enter') void refreshPreview(pathInput, activeFrame);
+              if (e.key === 'Enter') void refreshPreview(pathInput, 1);
             }}
           />
           <button
             className="btn"
             disabled={!connected || !pathInput.trim() || loading}
-            onClick={() => void refreshPreview(pathInput, activeFrame)}
+            onClick={() => void refreshPreview(pathInput, 1)}
           >
             Load
           </button>
@@ -268,7 +285,7 @@ export default function AppView() {
         </div>
       </div>
 
-      {error ? <div className="error-banner">{error}</div> : null}
+      {error ? <div className="error-banner" role="alert">{error}</div> : null}
 
       {!data?.preview_data_url ? (
         <div className="card">
@@ -384,9 +401,11 @@ export default function AppView() {
               <h3 className="card-title">Layers ({data.layers?.length ?? 0})</h3>
               <div className="layer-list">
                 {(data.layers ?? []).map((layer) => (
-                  <div
+                  <button
+                    type="button"
                     key={layer.name}
                     className={`layer-item ${selectedLayer === layer.name ? 'selected' : ''}`}
+                    disabled={!layer.is_editable || layer.is_group}
                     onClick={() => setSelectedLayer(layer.name)}
                   >
                     <span>
@@ -394,7 +413,7 @@ export default function AppView() {
                       {layer.name}
                     </span>
                     <span className="badge">{layer.cel_frames?.length ?? 0}c</span>
-                  </div>
+                  </button>
                 ))}
               </div>
             </div>
@@ -404,6 +423,7 @@ export default function AppView() {
               <div style={{ display: 'flex', alignItems: 'center', gap: 6, marginBottom: 8 }}>
                 <input
                   type="color"
+                  aria-label="Pixel color"
                   value={selectedColor.slice(0, 7)}
                   onChange={(e) => setSelectedColor(e.target.value.toUpperCase() + 'FF')}
                 />

@@ -104,6 +104,12 @@ def file_operation(func):
             if bound.arguments.get("export_spritesheet") and bound.arguments.get("output_path"):
                 paths.append(checked_path(str(Path(bound.arguments["output_path"]).with_suffix(".json"))))
             with lock_paths(paths):
+                if bound.arguments.get("overwrite") is False and bound.arguments.get("output_path"):
+                    output = Path(bound.arguments["output_path"])
+                    outputs = [output, output.with_suffix(".json")] if bound.arguments.get("export_spritesheet") else [output]
+                    for target in outputs:
+                        if target.exists():
+                            raise FileExistsError(f"Output already exists: {target.name}. Choose a new name.")
                 return func(*bound.args, **bound.kwargs)
         except Exception as exc:
             return _error_result(exc, func.__name__)
@@ -248,6 +254,19 @@ def get_runtime_info() -> CallToolResult:
         return _error_result(exc, "get_runtime_info")
 
 
+@mcp.prompt(title="Draw a pixel-art sprite")
+def draw_sprite_workflow(subject: str, output_path: str = "sprite.aseprite") -> str:
+    """Prepare a reusable prompt for drawing a layered sprite and verifying the output."""
+    return (
+        f"Draw this pixel-art subject using the connected Aseprite MCP tools: {subject}.\n"
+        f"Create a transparent 32×32 RGBA sprite at {json.dumps(output_path, ensure_ascii=False)} "
+        "relative to the configured workspace. Call get_runtime_info first to confirm the selected version. "
+        "Use create_sprite with overwrite=false, then draw a readable silhouette and details on separate layers. "
+        "Use get_sprite_info to verify the result and export a PNG with overwrite=false. "
+        "Report the saved paths and any tool error. If a destination already exists, use a different name."
+    )
+
+
 @mcp.resource(
     APP_URI,
     name="Aseprite Studio",
@@ -281,8 +300,9 @@ def create_sprite(
     height: int,
     color_mode: ColorMode,
     output_path: str,
+    overwrite: bool = True,
 ) -> CallToolResult:
-    """Create a new .aseprite file with the specified dimensions and color mode."""
+    """Create a .aseprite file. Set overwrite=false to protect an existing output."""
     try:
         validated = CreateSpriteInput(
             width=width,
@@ -473,6 +493,7 @@ def export_sprite(
     output_path: str,
     scale: int = 1,
     export_spritesheet: bool = False,
+    overwrite: bool = True,
 ) -> CallToolResult:
     """Export an .aseprite file to PNG, GIF, or a packed sprite sheet with JSON metadata."""
     try:

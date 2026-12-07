@@ -5,10 +5,11 @@
   "type": "module",
   "scripts": {
     "dev": "vite",
-    "build": "vite build"
+    "build": "vite build && vite build --mode studio"
   },
   "dependencies": {
     "@modelcontextprotocol/ext-apps": "^1.0.0",
+    "@modelcontextprotocol/sdk": "^1.32.2",
     "react": "^19.0.0",
     "react-dom": "^19.0.0"
   },
